@@ -9,6 +9,7 @@ import os
 import pickle
 import random
 import socket
+import time
 
 import jwt
 import requests
@@ -67,7 +68,7 @@ def get_current_user(authorization: str = Header(None)):
         raise HTTPException(status_code=401, detail="Token ausente")
     token = authorization.replace("Bearer ", "")
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"verify_exp": False})
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
     except Exception as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 
@@ -99,7 +100,9 @@ def login(data: LoginIn):
     logger.info("Tentativa de login: usuario=%s senha=%s", data.username, data.password)
     if not row:
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
-    token = jwt.encode({"sub": row["username"], "role": row["role"]}, settings.SECRET_KEY, algorithm="HS256")
+    expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
+    payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}
+    token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
     return {"access_token": token.decode()}
 
 

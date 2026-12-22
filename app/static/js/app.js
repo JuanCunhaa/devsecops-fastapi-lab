@@ -27,6 +27,9 @@ async function api(path, options) {
     options.headers["Authorization"] = "Bearer " + token;
   }
   const response = await fetch(path, options);
+  if (response.status === 401 && path !== "/login") {
+    logout();
+  }
   let data = null;
   const text = await response.text();
   try {
