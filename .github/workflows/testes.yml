@@ -1,0 +1,96 @@
+name: Testes
+
+# Push em qualquer branch: testes automatizados (retorno rápido).
+# Pull request e push na main: testes automatizados + smoke test com a aplicação no ar.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pytest:
+    name: Testes automatizados (pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Apenas valores de exemplo, sem segredos.
+      # O compose exige o arquivo .env.
+      - name: Preparar variáveis de ambiente
+        run: cp .env.example .env
+
+      - name: Construir a imagem
+        run: docker compose build
+
+      - name: Executar o pytest
+        run: docker compose run --rm -T app pytest -v 2>&1 | tee pytest.log
+
+      - name: Publicar resultado no resumo
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Testes automatizados (pytest)"
+            echo '```text'
+            cat pytest.log 2>/dev/null || echo "O pytest não chegou a executar."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: Smoke test (aplicação no ar)
+    if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Apenas valores de exemplo, sem segredos.
+      # O compose exige o arquivo .env.
+      - name: Preparar variáveis de ambiente
+        run: cp .env.example .env
+
+      - name: Subir a aplicação
+        run: |
+          docker compose up --build -d
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8000/health
+
+      - name: Executar o smoke test (bash)
+        run: bash scripts/smoke.sh 2>&1 | tee smoke-bash.log
+
+      - name: Executar o smoke test (PowerShell)
+        if: ${{ !cancelled() }}
+        run: pwsh -NoProfile -File scripts/smoke.ps1 2>&1 | tee smoke-powershell.log
+
+      - name: Mostrar logs da aplicação em caso de falha
+        if: ${{ failure() }}
+        run: docker compose logs --no-color
+
+      - name: Publicar resultado no resumo
+        if: ${{ !cancelled() }}
+        run: |
+          for tipo in bash powershell; do
+            {
+              echo "## Smoke test ($tipo)"
+              echo '```text'
+              cat "smoke-$tipo.log" 2>/dev/null || echo "O smoke test não chegou a executar."
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
