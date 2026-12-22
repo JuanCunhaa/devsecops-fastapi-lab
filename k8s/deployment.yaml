@@ -1,16 +1,16 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: a4pm-teste
+  name: cadastro-api
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: a4pm-teste
+      app: cadastro-api
   template:
     metadata:
       labels:
-        app: a4pm-teste
+        app: cadastro-api
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -22,7 +22,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: a4pm-teste:1.0.0
+          image: cadastro-api:1.0.0
           ports:
             - containerPort: 8000
           securityContext:

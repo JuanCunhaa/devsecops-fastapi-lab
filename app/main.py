@@ -25,10 +25,10 @@ from app import settings
 from app.database import get_conn, init_db, verify_password
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("a4pm-teste")
+logger = logging.getLogger("cadastro-api")
 login_attempts = {}
 
-app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
+app = FastAPI(title="Teste DevSecOps", debug=settings.DEBUG)
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
