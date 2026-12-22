@@ -66,8 +66,8 @@ def test_search_filters_by_name(client, token):
     assert all("Aluno" in p["nome"] for p in resp.json())
 
 
-def test_documents_endpoint_reads_sample_file(client):
-    resp = client.get("/files/leiame.txt")
+def test_documents_endpoint_reads_sample_file(client, admin_token):
+    resp = client.get("/files/leiame.txt", headers=auth(admin_token))
     assert resp.status_code == 200
     assert "ficticio" in resp.text.lower()
 

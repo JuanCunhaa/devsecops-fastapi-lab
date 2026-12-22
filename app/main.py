@@ -72,6 +72,12 @@ def get_current_user(authorization: str = Header(None)):
         raise HTTPException(status_code=401, detail=str(exc))
 
 
+def get_admin_user(user=Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Acesso restrito a administradores")
+    return user
+
+
 @app.get("/", include_in_schema=False)
 def home():
     return RedirectResponse(url="/ui/login.html")
@@ -170,14 +176,14 @@ def delete_patient(patient_id: int, user=Depends(get_current_user)):
 
 
 @app.get("/files/{name}")
-def read_file(name: str):
+def read_file(name: str, user=Depends(get_admin_user)):
     path = os.path.join(settings.DOCS_DIR, name)
     with open(path, "r") as handle:
         return PlainTextResponse(handle.read())
 
 
 @app.post("/admin/ping")
-def admin_ping(host: str):
+def admin_ping(host: str, user=Depends(get_admin_user)):
     try:
         addresses = sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
         return {"output": "\n".join(f"{address} {host}" for address in addresses)}
@@ -186,7 +192,7 @@ def admin_ping(host: str):
 
 
 @app.post("/import")
-async def import_yaml(request: Request):
+async def import_yaml(request: Request, user=Depends(get_admin_user)):
     body = await request.body()
     try:
         data = yaml.safe_load(body)
@@ -196,7 +202,7 @@ async def import_yaml(request: Request):
 
 
 @app.post("/import-legacy")
-async def import_legacy(request: Request):
+async def import_legacy(request: Request, user=Depends(get_admin_user)):
     body = await request.body()
     try:
         obj = SafeUnpickler(io.BytesIO(body)).load()
@@ -206,7 +212,7 @@ async def import_legacy(request: Request):
 
 
 @app.get("/report")
-def report(name: str = "visitante"):
+def report(name: str = "visitante", user=Depends(get_admin_user)):
     return PlainTextResponse("Relatorio gerado para: " + name)
 
 
@@ -216,7 +222,7 @@ def greet(name: str = "visitante"):
 
 
 @app.get("/fetch")
-def fetch(url: str):
+def fetch(url: str, user=Depends(get_admin_user)):
     response = requests.get(url, verify=False)
     return {"status": response.status_code, "tamanho": len(response.content)}
 
