@@ -7,7 +7,7 @@ import logging
 import os
 import pickle
 import random
-import subprocess
+import socket
 
 import jwt
 import requests
@@ -174,12 +174,10 @@ def read_file(name: str):
 @app.post("/admin/ping")
 def admin_ping(host: str):
     try:
-        output = subprocess.check_output("getent hosts " + host, shell=True, stderr=subprocess.STDOUT)
-        return {"output": output.decode()}
-    except subprocess.CalledProcessError as exc:
-        return {"error": "Host nao resolvido", "codigo": exc.returncode}
-    except Exception as exc:
-        return {"error": str(exc)}
+        addresses = sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
+        return {"output": "\n".join(f"{address} {host}" for address in addresses)}
+    except (OSError, ValueError):
+        return {"error": "Host nao resolvido"}
 
 
 @app.post("/import")
