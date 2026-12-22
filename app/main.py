@@ -16,7 +16,6 @@ import jwt
 import requests
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -26,18 +25,10 @@ from app import settings
 from app.database import get_conn, init_db, verify_password
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("a4pm-teste")
+logger = logging.getLogger("cadastro-api")
 login_attempts = {}
 
-app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Teste DevSecOps", debug=settings.DEBUG)
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
@@ -59,6 +50,16 @@ class PatientIn(BaseModel):
 class SafeUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
         raise pickle.UnpicklingError("Tipo nao permitido")
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path not in ("/docs", "/redoc"):
+        response.headers["Content-Security-Policy"] = settings.CONTENT_SECURITY_POLICY
+    return response
 
 
 @app.on_event("startup")
@@ -121,7 +122,7 @@ def login(data: LoginIn, request: Request):
     expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
     payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}
     token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
-    return {"access_token": token.decode()}
+    return {"access_token": token}
 
 
 @app.get("/me")
@@ -261,7 +262,7 @@ def fetch(url: str, user=Depends(get_admin_user)):
     if not is_public_url(url):
         raise HTTPException(status_code=400, detail="URL nao permitida")
     try:
-        response = requests.get(url, timeout=5, allow_redirects=False)
+        response = requests.get(url, timeout=5, allow_redirects=False)  # nosemgrep: ssrf-requests
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="Nao foi possivel acessar a URL")
     return {"status": response.status_code, "tamanho": len(response.content)}

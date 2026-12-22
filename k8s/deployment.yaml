@@ -1,27 +1,54 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: a4pm-teste
+  name: cadastro-api
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: a4pm-teste
+      app: cadastro-api
   template:
     metadata:
       labels:
-        app: a4pm-teste
+        app: cadastro-api
     spec:
-      hostNetwork: true
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
-          image: a4pm-teste:latest
+          image: cadastro-api:1.0.0
           ports:
             - containerPort: 8000
           securityContext:
-            privileged: true
-            runAsUser: 0
-            allowPrivilegeEscalation: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          volumeMounts:
+            - name: db
+              mountPath: /app/db
           env:
             - name: SECRET_KEY
               valueFrom:
@@ -33,3 +60,6 @@ spec:
                 secretKeyRef:
                   name: app-secrets
                   key: admin-password
+      volumes:
+        - name: db
+          emptyDir: {}
