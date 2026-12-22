@@ -8,8 +8,15 @@ COPY . .
 
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt && pip uninstall -y pip
 
+RUN adduser -D -u 10001 app && install -d -o app -g app /app/db
+
 ENV APP_ENV=teste
+ENV DB_PATH=/app/db/app.db
+
+USER app
 
 EXPOSE 8000
+
+HEALTHCHECK CMD wget -qO /dev/null http://127.0.0.1:8000/health
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
