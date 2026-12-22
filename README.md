@@ -3,7 +3,8 @@
 API em **Python + FastAPI + SQLite** que simula um cadastro de pacientes e alunos.
 Todos os dados são **fictícios**.
 
-> **Atenção:** esta aplicação contém falhas de segurança **propositais**, criadas para avaliação técnica.
+> **Atenção:** a aplicação foi criada com falhas de segurança **propositais** para avaliação técnica.
+> As principais foram corrigidas, mas ela continua sendo um ambiente de teste.
 > Não use em produção, não exponha na internet e não insira dados reais.
 
 As instruções completas do teste (o que fazer, níveis Júnior/Pleno, entrega) estão no documento
@@ -27,8 +28,16 @@ docker compose up --build -d
 
 Usuário de teste (fictício): `atendente` / `atendente1`.
 
-Para usar a administração, defina `ADMIN_PASSWORD` no `.env` antes de subir a aplicação e entre com o usuário `admin`.
-Sem essa variável, o usuário `admin` não é criado. Sem `SECRET_KEY`, a aplicação gera uma chave nova a cada início.
+### Variáveis do `.env`
+
+| Variável | Para que serve | Se ficar vazia |
+|---|---|---|
+| `DB_PATH` | Caminho do banco SQLite. No Docker Compose o valor é fixo | Usa `app.db` |
+| `SECRET_KEY` | Chave que assina os tokens de login | Uma chave nova é gerada a cada início |
+| `ADMIN_PASSWORD` | Senha do usuário `admin` | O usuário `admin` não é criado |
+| `DEBUG` | Mostra detalhes dos erros quando vale `true` | Fica desligado |
+
+Para usar a administração, defina `ADMIN_PASSWORD` antes de subir a aplicação e entre com o usuário `admin`.
 
 A interface tem três telas:
 
@@ -40,7 +49,7 @@ A interface tem três telas:
 
 Depois de qualquer correção (atualizar dependência, alterar Dockerfile, mudar código), confira:
 
-1. **Testes automatizados** (12 testes de regressão):
+1. **Testes automatizados** (12 testes de regressão e 49 de segurança):
 
    ```powershell
    docker compose run --rm app pytest
@@ -67,12 +76,6 @@ Parar o ambiente:
 docker compose down
 ```
 
-Rodar os testes automatizados:
-
-```powershell
-docker compose run --rm app pytest
-```
-
 ## Estrutura
 
 | Caminho | Conteúdo |
@@ -84,6 +87,21 @@ docker compose run --rm app pytest
 | `data/docs/` | Documentos de exemplo servidos pela API |
 | `Dockerfile`, `docker-compose.yml` | Build e execução local |
 | `k8s/` | Manifesto de exemplo para Kubernetes |
+| `.github/workflows/` | Esteiras de testes e de segurança |
 
-Não há pipeline de CI neste repositório. Criar o pipeline na plataforma de sua escolha
-(GitHub Actions, GitLab CI/CD ou Azure DevOps) faz parte do teste.
+O manifesto do Kubernetes espera um Secret chamado `app-secrets`, que precisa ser criado antes da implantação.
+
+## Esteiras no GitHub Actions
+
+| Esteira | Análise | Ferramenta | Quando roda |
+|---|---|---|---|
+| Testes | Testes automatizados | pytest | Todo push e PR para a `main` |
+| Testes | Smoke test | bash e PowerShell | PR para a `main` e push na `main` |
+| Segurança | Segredos no código e no histórico | Gitleaks | Todo push e PR para a `main` |
+| Segurança | Código | Semgrep | Todo push e PR para a `main` |
+| Segurança | Dependências e configuração | Trivy | Todo push, PR para a `main` e toda semana |
+| Segurança | Imagem do contêiner | Trivy | PR para a `main`, push na `main` e toda semana |
+| Segurança | Aplicação em execução | OWASP ZAP | PR para a `main` e push na `main` |
+
+Os relatórios ficam disponíveis por 30 dias nos artifacts de cada execução.
+As esteiras usam os secrets `SECRET_KEY` e `ADMIN_PASSWORD` do repositório.
