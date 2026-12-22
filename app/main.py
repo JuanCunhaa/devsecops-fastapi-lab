@@ -5,6 +5,7 @@ avaliação técnica. Não use em produção nem exponha na internet.
 """
 import html
 import io
+import ipaddress
 import logging
 import os
 import pickle
@@ -20,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from urllib3.util import parse_url
 
 from app import settings
 from app.database import get_conn, init_db, verify_password
@@ -226,9 +228,26 @@ def greet(name: str = "visitante"):
     return f"<html><body><h1>Ola, {html.escape(name)}!</h1></body></html>"
 
 
+def is_public_url(url: str) -> bool:
+    try:
+        parts = parse_url(url)
+        if parts.scheme not in ("http", "https") or not parts.host:
+            return False
+        results = socket.getaddrinfo(parts.host.strip("[]"), None)
+        addresses = [ipaddress.ip_address(info[4][0]) for info in results]
+        return all(address.is_global and not address.is_multicast for address in addresses)
+    except (OSError, ValueError):
+        return False
+
+
 @app.get("/fetch")
 def fetch(url: str, user=Depends(get_admin_user)):
-    response = requests.get(url, verify=False)
+    if not is_public_url(url):
+        raise HTTPException(status_code=400, detail="URL nao permitida")
+    try:
+        response = requests.get(url, timeout=5, allow_redirects=False)
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="Nao foi possivel acessar a URL")
     return {"status": response.status_code, "tamanho": len(response.content)}
 
 
