@@ -103,7 +103,7 @@ def me(user=Depends(get_current_user)):
 
 
 @app.get("/stats")
-def stats():
+def stats(user=Depends(get_current_user)):
     conn = get_conn()
     total = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
     menores = conn.execute("SELECT COUNT(*) FROM patients WHERE responsavel != ''").fetchone()[0]
@@ -112,7 +112,7 @@ def stats():
 
 
 @app.get("/patients")
-def search_patients(name: str = ""):
+def search_patients(name: str = "", user=Depends(get_current_user)):
     conn = get_conn()
     query = "SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE ?"
     rows = conn.execute(query, (f"%{name}%",)).fetchall()
@@ -121,7 +121,7 @@ def search_patients(name: str = ""):
 
 
 @app.get("/patients/{patient_id}")
-def get_patient(patient_id: int):
+def get_patient(patient_id: int, user=Depends(get_current_user)):
     conn = get_conn()
     row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
     conn.close()
@@ -131,7 +131,7 @@ def get_patient(patient_id: int):
 
 
 @app.post("/patients")
-def create_patient(patient: PatientIn):
+def create_patient(patient: PatientIn, user=Depends(get_current_user)):
     logger.info("Novo cadastro recebido: %s", patient.dict())
     conn = get_conn()
     cur = conn.execute(
@@ -145,7 +145,7 @@ def create_patient(patient: PatientIn):
 
 
 @app.put("/patients/{patient_id}")
-def update_patient(patient_id: int, patient: PatientIn):
+def update_patient(patient_id: int, patient: PatientIn, user=Depends(get_current_user)):
     conn = get_conn()
     cur = conn.execute(
         "UPDATE patients SET nome = ?, cpf = ?, nascimento = ?, responsavel = ?, diagnostico = ? WHERE id = ?",
@@ -159,7 +159,7 @@ def update_patient(patient_id: int, patient: PatientIn):
 
 
 @app.delete("/patients/{patient_id}")
-def delete_patient(patient_id: int):
+def delete_patient(patient_id: int, user=Depends(get_current_user)):
     conn = get_conn()
     cur = conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
     conn.commit()
