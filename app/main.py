@@ -198,6 +198,8 @@ def delete_patient(patient_id: int, user=Depends(get_current_user)):
 
 @app.get("/files/{name}")
 def read_file(name: str, user=Depends(get_admin_user)):
+    if name not in os.listdir(settings.DOCS_DIR):
+        raise HTTPException(status_code=404, detail="Nao encontrado")
     path = os.path.join(settings.DOCS_DIR, name)
     with open(path, "r") as handle:
         return PlainTextResponse(handle.read())
