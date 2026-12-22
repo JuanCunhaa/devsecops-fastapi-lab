@@ -3,6 +3,7 @@
 ATENÇÃO: este código contém falhas de segurança propositais, para fins de
 avaliação técnica. Não use em produção nem exponha na internet.
 """
+import io
 import logging
 import os
 import pickle
@@ -50,6 +51,11 @@ class PatientIn(BaseModel):
     nascimento: str = ""
     responsavel: str = ""
     diagnostico: str = ""
+
+
+class SafeUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        raise pickle.UnpicklingError("Tipo nao permitido")
 
 
 @app.on_event("startup")
@@ -193,7 +199,10 @@ async def import_yaml(request: Request):
 @app.post("/import-legacy")
 async def import_legacy(request: Request):
     body = await request.body()
-    obj = pickle.loads(body)
+    try:
+        obj = SafeUnpickler(io.BytesIO(body)).load()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Pickle invalido")
     return {"tipo": type(obj).__name__}
 
 

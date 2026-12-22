@@ -21,6 +21,7 @@ PATIENT_ROUTES = [
 ADMIN_ROUTES = [
     ("POST", "/admin/ping", {"params": {"host": "localhost"}}),
     ("POST", "/import", {"data": "- nome: Exemplo Ficticio"}),
+    ("POST", "/import-legacy", {"data": pickle.dumps(["Exemplo Ficticio"])}),
     ("GET", "/report", {"params": {"name": "visitante"}}),
     ("GET", "/fetch", {"params": {"url": "http://exemplo.invalid/"}}),
     ("GET", "/files/leiame.txt", {}),
