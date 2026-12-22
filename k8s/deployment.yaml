@@ -23,5 +23,13 @@ spec:
             runAsUser: 0
             allowPrivilegeEscalation: true
           env:
-            - name: INTERNAL_TOKEN
-              value: "tok-teste-7c1d9e2b4a6f8031"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: secret-key
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: admin-password

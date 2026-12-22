@@ -27,6 +27,9 @@ docker compose up --build -d
 
 Usuário de teste (fictício): `atendente` / `atendente1`.
 
+Para usar a administração, defina `ADMIN_PASSWORD` no `.env` antes de subir a aplicação e entre com o usuário `admin`.
+Sem essa variável, o usuário `admin` não é criado. Sem `SECRET_KEY`, a aplicação gera uma chave nova a cada início.
+
 A interface tem três telas:
 
 - **Login:** autentica na API e guarda a sessão no navegador.

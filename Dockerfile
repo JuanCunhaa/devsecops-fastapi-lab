@@ -7,7 +7,6 @@ COPY . .
 RUN pip install -r requirements.txt -r requirements-dev.txt
 
 ENV APP_ENV=teste
-ENV INTERNAL_TOKEN=tok-teste-7c1d9e2b4a6f8031
 
 EXPOSE 8000
 

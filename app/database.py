@@ -37,10 +37,11 @@ def init_db():
         """
     )
     if cur.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-        cur.execute(
-            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-            ("admin", hash_password(settings.ADMIN_PASSWORD), "admin"),
-        )
+        if settings.ADMIN_PASSWORD:
+            cur.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                ("admin", hash_password(settings.ADMIN_PASSWORD), "admin"),
+            )
         cur.execute(
             "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
             ("atendente", hash_password("atendente1"), "user"),
