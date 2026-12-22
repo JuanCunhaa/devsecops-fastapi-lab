@@ -9,7 +9,6 @@ import ipaddress
 import logging
 import os
 import pickle
-import random
 import socket
 import time
 
@@ -253,7 +252,8 @@ def fetch(url: str, user=Depends(get_admin_user)):
 
 @app.post("/reset-token")
 def reset_token(username: str):
-    return {"token": str(random.randint(100000, 999999))}
+    logger.info("Recuperacao de senha solicitada: usuario=%r", username)
+    return {"mensagem": "Solicitacao recebida"}
 
 
 if __name__ == "__main__":
