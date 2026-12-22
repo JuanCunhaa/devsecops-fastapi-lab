@@ -1,0 +1,227 @@
+name: Segurança
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 9 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SEMGREP: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+  TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  ZAP: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+jobs:
+  segredos:
+    name: Segredos (Gitleaks)
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código com todo o histórico
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Procurar segredos
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/out" "$GITLEAKS" \
+            git /src --redact --exit-code 0 --report-format json --report-path /out/gitleaks.json
+
+      - name: Guardar relatório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-gitleaks
+          retention-days: 30
+          path: ${{ runner.temp }}/gitleaks.json
+
+      - name: Avaliar resultado
+        run: |
+          {
+            echo "## Segredos (Gitleaks)"
+            echo "| Regra | Arquivo | Linha | Commit |"
+            echo "|---|---|---|---|"
+            jq -r '.[] | "| \(.RuleID) | \(.File) | \(.StartLine) | \(.Commit[0:7]) |"' "$RUNNER_TEMP/gitleaks.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          total=$(jq 'length' "$RUNNER_TEMP/gitleaks.json")
+          echo "Segredos encontrados: $total"
+          [ "$total" -eq 0 ]
+
+  codigo:
+    name: Código (Semgrep)
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Analisar o código
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/out" -w /src "$SEMGREP" \
+            semgrep scan --metrics=off --config p/default --config p/python --config p/javascript \
+            --json-output=/out/semgrep.json .
+
+      - name: Guardar relatório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-semgrep
+          retention-days: 30
+          path: ${{ runner.temp }}/semgrep.json
+
+      - name: Avaliar resultado
+        run: |
+          {
+            echo "## Código (Semgrep)"
+            echo "| Severidade | Arquivo | Linha | Regra |"
+            echo "|---|---|---|---|"
+            jq -r '.results | sort_by(.extra.severity, .path, .start.line)[]
+              | "| \(.extra.severity) | \(.path) | \(.start.line) | \(.check_id | split(".") | last) |"' "$RUNNER_TEMP/semgrep.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          total=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' "$RUNNER_TEMP/semgrep.json")
+          echo "Achados de severidade ERROR: $total"
+          [ "$total" -eq 0 ]
+
+  dependencias:
+    name: Dependências e configuração (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Analisar dependências, Dockerfile e Kubernetes
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/out" "$TRIVY" \
+            fs --scanners vuln,misconfig --format json --output /out/trivy-fs.json /src
+
+      - name: Guardar relatório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-trivy-dependencias
+          retention-days: 30
+          path: ${{ runner.temp }}/trivy-fs.json
+
+      - name: Avaliar resultado
+        run: |
+          {
+            echo "## Dependências e configuração (Trivy, HIGH e CRITICAL)"
+            echo "| Severidade | Alvo | Achado | Maior CVSS | Versão corrigida |"
+            echo "|---|---|---|---|---|"
+            jq -r '.Results[]? as $r
+              | ($r.Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")
+                  | "| \(.Severity) | \(.PkgName) \(.InstalledVersion) | \(.VulnerabilityID) | \([.CVSS[]? | .V3Score, .V40Score | numbers] | max // "-") | \(.FixedVersion // "-") |"),
+                ($r.Misconfigurations[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")
+                  | "| \(.Severity) | \($r.Target) | \(.ID) \(.Title) | - | - |")' "$RUNNER_TEMP/trivy-fs.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          total=$(jq '[.Results[]? | (.Vulnerabilities[]?, .Misconfigurations[]?) | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' "$RUNNER_TEMP/trivy-fs.json")
+          echo "Achados HIGH e CRITICAL: $total"
+          [ "$total" -eq 0 ]
+
+  imagem:
+    name: Imagem do contêiner (Trivy)
+    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construir e analisar a imagem
+        run: |
+          docker build -t app:analise .
+          docker save app:analise -o "$RUNNER_TEMP/imagem.tar"
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" \
+            image --input /out/imagem.tar --scanners vuln --format json --output /out/trivy-imagem.json
+
+      - name: Guardar relatório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-trivy-imagem
+          retention-days: 30
+          path: ${{ runner.temp }}/trivy-imagem.json
+
+      - name: Avaliar resultado
+        run: |
+          {
+            echo "## Imagem do contêiner (Trivy)"
+            echo "| Severidade | Total | Com correção |"
+            echo "|---|---|---|"
+            jq -r '[.Results[]?.Vulnerabilities[]?] | group_by(.Severity)[]
+              | "| \(.[0].Severity) | \(length) | \(map(select(.FixedVersion)) | length) |"' "$RUNNER_TEMP/trivy-imagem.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          total=$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and .FixedVersion)] | length' "$RUNNER_TEMP/trivy-imagem.json")
+          echo "CVEs HIGH e CRITICAL com correção: $total"
+          [ "$total" -eq 0 ]
+
+  dast:
+    name: Aplicação no ar (ZAP)
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Subir a aplicação em rede isolada
+        run: |
+          docker build -t app:dast .
+          docker network create --internal dast
+          docker run -d --name alvo --network dast app:dast
+          for _ in $(seq 1 30); do
+            docker exec alvo python -c "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=2)" 2>/dev/null && exit 0
+            sleep 1
+          done
+          docker logs alvo
+          exit 1
+
+      - name: Executar o ZAP contra a aplicação local
+        run: |
+          mkdir "$RUNNER_TEMP/zap"
+          docker run --rm --user root --network dast -v "$RUNNER_TEMP/zap:/zap/wrk" "$ZAP" \
+            zap-api-scan.py -t http://alvo:8000/openapi.json -f openapi -J zap.json -r zap.html -I -T 8
+
+      - name: Guardar relatório
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorio-zap
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/zap/zap.json
+            ${{ runner.temp }}/zap/zap.html
+
+      - name: Avaliar resultado
+        run: |
+          {
+            echo "## Aplicação no ar (ZAP)"
+            echo "| Risco (confiança) | Alerta | Ocorrências |"
+            echo "|---|---|---|"
+            jq -r '[.site[].alerts[]] | sort_by(-(.riskcode | tonumber))[]
+              | "| \(.riskdesc) | \(.name) | \(.count) |"' "$RUNNER_TEMP/zap/zap.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          total=$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' "$RUNNER_TEMP/zap/zap.json")
+          echo "Alertas de risco alto: $total"
+          [ "$total" -eq 0 ]
