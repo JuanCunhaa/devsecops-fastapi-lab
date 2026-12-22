@@ -183,7 +183,10 @@ def admin_ping(host: str):
 @app.post("/import")
 async def import_yaml(request: Request):
     body = await request.body()
-    data = yaml.load(body, Loader=yaml.Loader)
+    try:
+        data = yaml.safe_load(body)
+    except (yaml.YAMLError, ValueError):
+        raise HTTPException(status_code=400, detail="YAML invalido")
     return {"itens": len(data) if hasattr(data, "__len__") else 1}
 
 
