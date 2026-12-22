@@ -27,6 +27,7 @@ from app.database import get_conn, init_db, verify_password
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("a4pm-teste")
+login_attempts = {}
 
 app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
 
@@ -91,8 +92,21 @@ def health():
     return {"status": "ok"}
 
 
+def register_login_attempt(key):
+    now = time.time()
+    for old_key, attempts in list(login_attempts.items()):
+        if attempts[-1] < now - settings.LOGIN_WINDOW_SECONDS:
+            login_attempts.pop(old_key, None)
+    recent = [at for at in login_attempts.get(key, []) if at > now - settings.LOGIN_WINDOW_SECONDS]
+    if len(recent) >= settings.LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Muitas tentativas de login")
+    login_attempts[key] = recent + [now]
+
+
 @app.post("/login")
-def login(data: LoginIn):
+def login(data: LoginIn, request: Request):
+    key = (request.client.host, data.username)
+    register_login_attempt(key)
     conn = get_conn()
     row = conn.execute(
         "SELECT username, role, password_hash FROM users WHERE username = ?",
@@ -103,6 +117,7 @@ def login(data: LoginIn):
     logger.info("Tentativa de login: usuario=%r sucesso=%s", data.username, valid)
     if not valid:
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
+    login_attempts.pop(key, None)
     expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
     payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}
     token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")

@@ -41,6 +41,7 @@ def ids(routes):
 def client(tmp_path, monkeypatch):
     """Aplicação com banco próprio, para que um ataque não afete os outros testes."""
     monkeypatch.setattr(settings, "DB_PATH", str(tmp_path / "seguranca.db"))
+    main.login_attempts.clear()
     with TestClient(main.app) as c:
         yield c
 
@@ -161,6 +162,7 @@ def test_admin_token_cannot_be_forged_with_key_from_source(client):
 
 def test_admin_password_is_not_in_source(client):
     for password in strings_in_settings():
+        main.login_attempts.clear()
         resp = client.post("/login", json={"username": "admin", "password": password})
         assert resp.status_code == 401, "login de administrador com uma senha escrita no código"
 
