@@ -9,6 +9,7 @@ os.environ["DB_PATH"] = _tmp.name
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import settings  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -21,5 +22,12 @@ def client():
 @pytest.fixture(scope="session")
 def token(client):
     resp = client.post("/login", json={"username": "atendente", "password": "atendente1"})
+    assert resp.status_code == 200
+    return resp.json()["access_token"]
+
+
+@pytest.fixture(scope="session")
+def admin_token(client):
+    resp = client.post("/login", json={"username": "admin", "password": settings.ADMIN_PASSWORD})
     assert resp.status_code == 200
     return resp.json()["access_token"]

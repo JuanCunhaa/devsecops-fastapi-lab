@@ -23,8 +23,8 @@ try {
 Checa "POST /login (atendente)" ([bool]$token)
 
 Checa "GET /me com token" ((Codigo "$Base/me" @{ Authorization = "Bearer $token" }) -eq 200)
-Checa "GET /stats" ((Codigo "$Base/stats") -eq 200)
-Checa "GET /patients (busca)" ((Codigo "$Base/patients?name=Ficticio") -eq 200)
+Checa "GET /stats" ((Codigo "$Base/stats" @{ Authorization = "Bearer $token" }) -eq 200)
+Checa "GET /patients (busca)" ((Codigo "$Base/patients?name=Ficticio" @{ Authorization = "Bearer $token" }) -eq 200)
 Checa "Painel (/ui/painel.html)" ((Codigo "$Base/ui/painel.html") -eq 200)
 
 Write-Host ""

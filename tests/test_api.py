@@ -27,14 +27,14 @@ def test_me_returns_user_data(client, token):
     assert resp.json()["role"] == "user"
 
 
-def test_stats_has_counters(client):
-    resp = client.get("/stats")
+def test_stats_has_counters(client, token):
+    resp = client.get("/stats", headers=auth(token))
     assert resp.status_code == 200
     assert resp.json()["total"] >= 4
     assert resp.json()["menores"] >= 2
 
 
-def test_patient_crud_flow(client):
+def test_patient_crud_flow(client, token):
     payload = {
         "nome": "Cadastro Teste Ficticio",
         "cpf": "999.999.999-99",
@@ -42,32 +42,32 @@ def test_patient_crud_flow(client):
         "responsavel": "Responsavel Ficticio",
         "diagnostico": "observacao ficticia",
     }
-    created = client.post("/patients", json=payload)
+    created = client.post("/patients", json=payload, headers=auth(token))
     assert created.status_code == 200
     patient_id = created.json()["id"]
 
-    fetched = client.get("/patients/" + str(patient_id))
+    fetched = client.get("/patients/" + str(patient_id), headers=auth(token))
     assert fetched.status_code == 200
     assert fetched.json()["nome"] == payload["nome"]
 
     payload["nome"] = "Cadastro Teste Atualizado"
-    updated = client.put("/patients/" + str(patient_id), json=payload)
+    updated = client.put("/patients/" + str(patient_id), json=payload, headers=auth(token))
     assert updated.status_code == 200
-    assert client.get("/patients/" + str(patient_id)).json()["nome"] == "Cadastro Teste Atualizado"
+    assert client.get("/patients/" + str(patient_id), headers=auth(token)).json()["nome"] == "Cadastro Teste Atualizado"
 
-    removed = client.delete("/patients/" + str(patient_id))
+    removed = client.delete("/patients/" + str(patient_id), headers=auth(token))
     assert removed.status_code == 200
-    assert client.get("/patients/" + str(patient_id)).status_code == 404
+    assert client.get("/patients/" + str(patient_id), headers=auth(token)).status_code == 404
 
 
-def test_search_filters_by_name(client):
-    resp = client.get("/patients", params={"name": "Aluno"})
+def test_search_filters_by_name(client, token):
+    resp = client.get("/patients", params={"name": "Aluno"}, headers=auth(token))
     assert resp.status_code == 200
     assert all("Aluno" in p["nome"] for p in resp.json())
 
 
-def test_documents_endpoint_reads_sample_file(client):
-    resp = client.get("/files/leiame.txt")
+def test_documents_endpoint_reads_sample_file(client, admin_token):
+    resp = client.get("/files/leiame.txt", headers=auth(admin_token))
     assert resp.status_code == 200
     assert "ficticio" in resp.text.lower()
 

@@ -3,11 +3,12 @@
 ATENÇÃO: este código contém falhas de segurança propositais, para fins de
 avaliação técnica. Não use em produção nem exponha na internet.
 """
+import io
 import logging
 import os
 import pickle
 import random
-import subprocess
+import socket
 
 import jwt
 import requests
@@ -16,7 +17,6 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from jinja2 import Template
 from pydantic import BaseModel
 
 from app import settings
@@ -52,6 +52,11 @@ class PatientIn(BaseModel):
     diagnostico: str = ""
 
 
+class SafeUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        raise pickle.UnpicklingError("Tipo nao permitido")
+
+
 @app.on_event("startup")
 def startup():
     init_db()
@@ -65,6 +70,12 @@ def get_current_user(authorization: str = Header(None)):
         return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"verify_exp": False})
     except Exception as exc:
         raise HTTPException(status_code=401, detail=str(exc))
+
+
+def get_admin_user(user=Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Acesso restrito a administradores")
+    return user
 
 
 @app.get("/", include_in_schema=False)
@@ -98,7 +109,7 @@ def me(user=Depends(get_current_user)):
 
 
 @app.get("/stats")
-def stats():
+def stats(user=Depends(get_current_user)):
     conn = get_conn()
     total = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
     menores = conn.execute("SELECT COUNT(*) FROM patients WHERE responsavel != ''").fetchone()[0]
@@ -107,16 +118,16 @@ def stats():
 
 
 @app.get("/patients")
-def search_patients(name: str = ""):
+def search_patients(name: str = "", user=Depends(get_current_user)):
     conn = get_conn()
-    query = f"SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE '%{name}%'"
-    rows = conn.execute(query).fetchall()
+    query = "SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE ?"
+    rows = conn.execute(query, (f"%{name}%",)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 @app.get("/patients/{patient_id}")
-def get_patient(patient_id: int):
+def get_patient(patient_id: int, user=Depends(get_current_user)):
     conn = get_conn()
     row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
     conn.close()
@@ -126,7 +137,7 @@ def get_patient(patient_id: int):
 
 
 @app.post("/patients")
-def create_patient(patient: PatientIn):
+def create_patient(patient: PatientIn, user=Depends(get_current_user)):
     logger.info("Novo cadastro recebido: %s", patient.dict())
     conn = get_conn()
     cur = conn.execute(
@@ -140,7 +151,7 @@ def create_patient(patient: PatientIn):
 
 
 @app.put("/patients/{patient_id}")
-def update_patient(patient_id: int, patient: PatientIn):
+def update_patient(patient_id: int, patient: PatientIn, user=Depends(get_current_user)):
     conn = get_conn()
     cur = conn.execute(
         "UPDATE patients SET nome = ?, cpf = ?, nascimento = ?, responsavel = ?, diagnostico = ? WHERE id = ?",
@@ -154,7 +165,7 @@ def update_patient(patient_id: int, patient: PatientIn):
 
 
 @app.delete("/patients/{patient_id}")
-def delete_patient(patient_id: int):
+def delete_patient(patient_id: int, user=Depends(get_current_user)):
     conn = get_conn()
     cur = conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
     conn.commit()
@@ -165,41 +176,44 @@ def delete_patient(patient_id: int):
 
 
 @app.get("/files/{name}")
-def read_file(name: str):
+def read_file(name: str, user=Depends(get_admin_user)):
     path = os.path.join(settings.DOCS_DIR, name)
     with open(path, "r") as handle:
         return PlainTextResponse(handle.read())
 
 
 @app.post("/admin/ping")
-def admin_ping(host: str):
+def admin_ping(host: str, user=Depends(get_admin_user)):
     try:
-        output = subprocess.check_output("getent hosts " + host, shell=True, stderr=subprocess.STDOUT)
-        return {"output": output.decode()}
-    except subprocess.CalledProcessError as exc:
-        return {"error": "Host nao resolvido", "codigo": exc.returncode}
-    except Exception as exc:
-        return {"error": str(exc)}
+        addresses = sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
+        return {"output": "\n".join(f"{address} {host}" for address in addresses)}
+    except (OSError, ValueError):
+        return {"error": "Host nao resolvido"}
 
 
 @app.post("/import")
-async def import_yaml(request: Request):
+async def import_yaml(request: Request, user=Depends(get_admin_user)):
     body = await request.body()
-    data = yaml.load(body, Loader=yaml.Loader)
+    try:
+        data = yaml.safe_load(body)
+    except (yaml.YAMLError, ValueError):
+        raise HTTPException(status_code=400, detail="YAML invalido")
     return {"itens": len(data) if hasattr(data, "__len__") else 1}
 
 
 @app.post("/import-legacy")
-async def import_legacy(request: Request):
+async def import_legacy(request: Request, user=Depends(get_admin_user)):
     body = await request.body()
-    obj = pickle.loads(body)
+    try:
+        obj = SafeUnpickler(io.BytesIO(body)).load()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Pickle invalido")
     return {"tipo": type(obj).__name__}
 
 
 @app.get("/report")
-def report(name: str = "visitante"):
-    template = Template("Relatorio gerado para: " + name)
-    return PlainTextResponse(template.render())
+def report(name: str = "visitante", user=Depends(get_admin_user)):
+    return PlainTextResponse("Relatorio gerado para: " + name)
 
 
 @app.get("/greet", response_class=HTMLResponse)
@@ -208,7 +222,7 @@ def greet(name: str = "visitante"):
 
 
 @app.get("/fetch")
-def fetch(url: str):
+def fetch(url: str, user=Depends(get_admin_user)):
     response = requests.get(url, verify=False)
     return {"status": response.status_code, "tamanho": len(response.content)}
 
