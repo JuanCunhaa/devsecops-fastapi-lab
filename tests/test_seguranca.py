@@ -242,3 +242,27 @@ def test_missing_document_does_not_expose_error(client, admin):
     unsafe_client = TestClient(main.app, raise_server_exceptions=False)
     resp = unsafe_client.get("/files/inexistente.txt", headers=admin)
     assert resp.status_code == 404, "documento inexistente causou erro interno"
+
+
+def test_other_origins_cannot_read_responses(client):
+    resp = client.get("/health", headers={"Origin": "https://site-malicioso.example"})
+    assert "access-control-allow-origin" not in resp.headers, "qualquer site pode ler as respostas da API"
+
+
+def test_internal_error_does_not_expose_details(client, attendant, monkeypatch):
+    def broken_connection():
+        raise RuntimeError("detalhe interno")
+
+    monkeypatch.setattr(main, "get_conn", broken_connection)
+    resp = TestClient(main.app, raise_server_exceptions=False).get("/stats", headers=attendant)
+    assert resp.status_code == 500
+    assert "detalhe interno" not in resp.text, "erro interno exposto na resposta"
+
+
+@pytest.mark.parametrize("header", ["content-security-policy", "x-content-type-options", "x-frame-options"])
+def test_pages_send_security_headers(client, header):
+    assert header in client.get("/ui/login.html").headers, "cabeçalho de segurança ausente"
+
+
+def test_application_does_not_run_as_root():
+    assert os.getuid() != 0, "aplicação executada como root"
