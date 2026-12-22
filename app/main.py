@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import settings
-from app.database import get_conn, hash_password, init_db
+from app.database import get_conn, init_db, verify_password
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("a4pm-teste")
@@ -93,12 +93,13 @@ def health():
 def login(data: LoginIn):
     conn = get_conn()
     row = conn.execute(
-        "SELECT username, role FROM users WHERE username = ? AND password_hash = ?",
-        (data.username, hash_password(data.password)),
+        "SELECT username, role, password_hash FROM users WHERE username = ?",
+        (data.username,),
     ).fetchone()
     conn.close()
-    logger.info("Tentativa de login: usuario=%r sucesso=%s", data.username, bool(row))
-    if not row:
+    valid = verify_password(data.password, row["password_hash"] if row else "")
+    logger.info("Tentativa de login: usuario=%r sucesso=%s", data.username, valid)
+    if not valid:
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
     expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
     payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}

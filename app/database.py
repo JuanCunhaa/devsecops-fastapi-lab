@@ -1,5 +1,7 @@
 """Acesso ao SQLite e carga inicial com dados 100% fictícios."""
 import hashlib
+import hmac
+import secrets
 import sqlite3
 
 from app import settings
@@ -11,8 +13,15 @@ def get_conn():
     return conn
 
 
-def hash_password(password: str) -> str:
-    return hashlib.md5(password.encode()).hexdigest()
+def hash_password(password: str, salt: str = "") -> str:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt.encode(), n=2**14, r=8, p=5).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    salt = password_hash.partition("$")[0]
+    return hmac.compare_digest(hash_password(password, salt), password_hash)
 
 
 def init_db():
