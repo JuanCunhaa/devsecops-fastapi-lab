@@ -7,18 +7,18 @@ from fastapi.testclient import TestClient
 
 from app import main, settings
 
-PACIENTE = {"nome": "Invasor Ficticio", "cpf": "000.000.000-00"}
+PATIENT = {"nome": "Invasor Ficticio", "cpf": "000.000.000-00"}
 
-ROTAS_COM_LOGIN = [
+PATIENT_ROUTES = [
     ("GET", "/patients", {}),
     ("GET", "/patients/1", {}),
-    ("POST", "/patients", {"json": PACIENTE}),
-    ("PUT", "/patients/1", {"json": PACIENTE}),
+    ("POST", "/patients", {"json": PATIENT}),
+    ("PUT", "/patients/1", {"json": PATIENT}),
     ("DELETE", "/patients/1", {}),
     ("GET", "/stats", {}),
 ]
 
-ROTAS_DE_ADMIN = [
+ADMIN_ROUTES = [
     ("POST", "/admin/ping", {"params": {"host": "localhost"}}),
     ("POST", "/import", {"data": "- nome: Exemplo Ficticio"}),
     ("GET", "/report", {"params": {"name": "visitante"}}),
@@ -27,93 +27,93 @@ ROTAS_DE_ADMIN = [
 ]
 
 
-def ids(rotas):
-    return [metodo + " " + caminho for metodo, caminho, _ in rotas]
+def ids(routes):
+    return [method + " " + path for method, path, _ in routes]
 
 
 @pytest.fixture
-def cliente(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch):
     """Aplicação com banco próprio, para que um ataque não afete os outros testes."""
     monkeypatch.setattr(settings, "DB_PATH", str(tmp_path / "seguranca.db"))
     with TestClient(main.app) as c:
         yield c
 
 
-def autenticar(cliente, usuario, senha):
-    resp = cliente.post("/login", json={"username": usuario, "password": senha})
+def login_as(client, username, password):
+    resp = client.post("/login", json={"username": username, "password": password})
     assert resp.status_code == 200
     return {"Authorization": "Bearer " + resp.json()["access_token"]}
 
 
 @pytest.fixture
-def admin(cliente):
-    return autenticar(cliente, "admin", settings.ADMIN_PASSWORD)
+def admin(client):
+    return login_as(client, "admin", settings.ADMIN_PASSWORD)
 
 
 @pytest.fixture
-def atendente(cliente):
-    return autenticar(cliente, "atendente", "atendente1")
+def attendant(client):
+    return login_as(client, "atendente", "atendente1")
 
 
 @pytest.fixture
-def sem_rede(monkeypatch):
+def no_network(monkeypatch):
     """Impede que o teste de /fetch acesse a rede de verdade."""
 
-    class Resposta:
+    class FakeResponse:
         status_code = 200
         content = b"conteudo interno"
 
-    monkeypatch.setattr(main.requests, "get", lambda *args, **kwargs: Resposta())
+    monkeypatch.setattr(main.requests, "get", lambda *a, **k: FakeResponse())
 
 
-def test_ping_nao_executa_comando_injetado(cliente, admin):
-    resp = cliente.post("/admin/ping", params={"host": "localhost; echo INVADIDO$((40+2))"}, headers=admin)
+def test_ping_does_not_run_injected_command(client, admin):
+    resp = client.post("/admin/ping", params={"host": "localhost; echo INVADIDO$((40+2))"}, headers=admin)
     assert "INVADIDO42" not in resp.text, "comando injetado foi executado no servidor"
 
 
-def test_import_yaml_nao_executa_codigo(cliente, admin, tmp_path):
-    prova = tmp_path / "invadido"
-    ataque = '!!python/object/apply:os.system ["touch %s"]' % prova
-    cliente.post("/import", data=ataque, headers=admin)
-    assert not prova.exists(), "YAML malicioso executou um comando no servidor"
+def test_import_yaml_does_not_run_code(client, admin, tmp_path):
+    marker = tmp_path / "invadido"
+    payload = '!!python/object/apply:os.system ["touch %s"]' % marker
+    client.post("/import", data=payload, headers=admin)
+    assert not marker.exists(), "YAML malicioso executou um comando no servidor"
 
 
-def test_import_legacy_nao_executa_codigo(cliente, admin, tmp_path):
-    prova = tmp_path / "invadido"
+def test_import_legacy_does_not_run_code(client, admin, tmp_path):
+    marker = tmp_path / "invadido"
 
-    class Ataque:
+    class Exploit:
         def __reduce__(self):
-            return os.system, ("touch %s" % prova,)
+            return os.system, ("touch %s" % marker,)
 
-    cliente.post("/import-legacy", data=pickle.dumps(Ataque()), headers=admin)
-    assert not prova.exists(), "pickle malicioso executou um comando no servidor"
+    client.post("/import-legacy", data=pickle.dumps(Exploit()), headers=admin)
+    assert not marker.exists(), "pickle malicioso executou um comando no servidor"
 
 
-def test_report_nao_interpreta_template(cliente, admin):
-    resp = cliente.get("/report", params={"name": "{{ 7 * 191 }}"}, headers=admin)
+def test_report_does_not_render_user_template(client, admin):
+    resp = client.get("/report", params={"name": "{{ 7 * 191 }}"}, headers=admin)
     assert "1337" not in resp.text, "expressão enviada pelo usuário foi calculada no servidor"
 
 
-def test_busca_nao_permite_sql_injection(cliente, atendente):
-    ataque = "zzz%' UNION SELECT id, username, password_hash, role, 1 FROM users -- "
-    resp = cliente.get("/patients", params={"name": ataque}, headers=atendente)
+def test_search_blocks_sql_injection(client, attendant):
+    payload = "zzz%' UNION SELECT id, username, password_hash, role, 1 FROM users -- "
+    resp = client.get("/patients", params={"name": payload}, headers=attendant)
     assert resp.status_code == 200
     assert resp.json() == [], "a busca de pacientes devolveu dados da tabela de usuários"
 
 
-@pytest.mark.parametrize("metodo, caminho, dados", ROTAS_COM_LOGIN, ids=ids(ROTAS_COM_LOGIN))
-def test_dados_de_pacientes_exigem_login(cliente, metodo, caminho, dados):
-    resp = cliente.request(metodo, caminho, **dados)
+@pytest.mark.parametrize("method, path, kwargs", PATIENT_ROUTES, ids=ids(PATIENT_ROUTES))
+def test_patient_routes_require_login(client, method, path, kwargs):
+    resp = client.request(method, path, **kwargs)
     assert resp.status_code == 401, "rota respondeu sem login"
 
 
-@pytest.mark.parametrize("metodo, caminho, dados", ROTAS_DE_ADMIN, ids=ids(ROTAS_DE_ADMIN))
-def test_rotas_de_admin_exigem_login(cliente, sem_rede, metodo, caminho, dados):
-    resp = cliente.request(metodo, caminho, **dados)
+@pytest.mark.parametrize("method, path, kwargs", ADMIN_ROUTES, ids=ids(ADMIN_ROUTES))
+def test_admin_routes_require_login(client, no_network, method, path, kwargs):
+    resp = client.request(method, path, **kwargs)
     assert resp.status_code == 401, "rota administrativa respondeu sem login"
 
 
-@pytest.mark.parametrize("metodo, caminho, dados", ROTAS_DE_ADMIN, ids=ids(ROTAS_DE_ADMIN))
-def test_rotas_de_admin_recusam_perfil_comum(cliente, atendente, sem_rede, metodo, caminho, dados):
-    resp = cliente.request(metodo, caminho, headers=atendente, **dados)
+@pytest.mark.parametrize("method, path, kwargs", ADMIN_ROUTES, ids=ids(ADMIN_ROUTES))
+def test_admin_routes_reject_common_user(client, attendant, no_network, method, path, kwargs):
+    resp = client.request(method, path, headers=attendant, **kwargs)
     assert resp.status_code == 403, "rota administrativa aceitou um usuário sem perfil de admin"
