@@ -23,34 +23,45 @@ async function carregarLista() {
     msg.textContent = "Não foi possível carregar a lista.";
     return;
   }
-  let html = "";
+  listaEl.replaceChildren();
   r.data.forEach(function (p) {
-    html +=
-      "<tr>" +
-      "<td>" + p.id + "</td>" +
-      "<td>" + p.nome + "</td>" +
-      "<td>" + p.cpf + "</td>" +
-      "<td>" + p.nascimento + "</td>" +
-      "<td>" + p.diagnostico + "</td>" +
-      '<td class="actions">' +
-      '<button class="small secondary" onclick="ver(' + p.id + ')">Ver</button> ' +
-      '<button class="small secondary" onclick="editar(' + p.id + ')">Editar</button> ' +
-      '<button class="small danger" onclick="excluir(' + p.id + ')">Excluir</button>' +
-      "</td></tr>";
+    const linha = elemento("tr");
+    [p.id, p.nome, p.cpf, p.nascimento, p.diagnostico].forEach(function (valor) {
+      linha.append(elemento("td", valor));
+    });
+    const acoes = elemento("td", "", { className: "actions" });
+    acoes.append(
+      elemento("button", "Ver", { className: "small secondary", onclick: function () { ver(p.id); } }), " ",
+      elemento("button", "Editar", { className: "small secondary", onclick: function () { editar(p.id); } }), " ",
+      elemento("button", "Excluir", { className: "small danger", onclick: function () { excluir(p.id); } })
+    );
+    linha.append(acoes);
+    listaEl.append(linha);
   });
-  listaEl.innerHTML = html || '<tr><td colspan="6">Nenhum cadastro encontrado.</td></tr>';
+  if (r.data.length === 0) {
+    const linha = elemento("tr");
+    linha.append(elemento("td", "Nenhum cadastro encontrado.", { colSpan: 6 }));
+    listaEl.append(linha);
+  }
 }
 
 async function ver(id) {
   const r = await api("/patients/" + id);
   if (!r.ok) return;
   const p = r.data;
-  document.getElementById("detalhe").innerHTML =
-    "<p><strong>Nome:</strong> " + p.nome + "</p>" +
-    "<p><strong>CPF:</strong> " + p.cpf + "</p>" +
-    "<p><strong>Nascimento:</strong> " + p.nascimento + "</p>" +
-    "<p><strong>Responsável:</strong> " + p.responsavel + "</p>" +
-    "<p><strong>Observação:</strong> " + p.diagnostico + "</p>";
+  const detalhe = document.getElementById("detalhe");
+  detalhe.replaceChildren();
+  [
+    ["Nome:", p.nome],
+    ["CPF:", p.cpf],
+    ["Nascimento:", p.nascimento],
+    ["Responsável:", p.responsavel],
+    ["Observação:", p.diagnostico],
+  ].forEach(function (campo) {
+    const linha = elemento("p");
+    linha.append(elemento("strong", campo[0]), " " + campo[1]);
+    detalhe.append(linha);
+  });
   cardDetalhe.style.display = "block";
 }
 

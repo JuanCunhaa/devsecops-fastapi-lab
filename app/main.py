@@ -3,6 +3,7 @@
 ATENÇÃO: este código contém falhas de segurança propositais, para fins de
 avaliação técnica. Não use em produção nem exponha na internet.
 """
+import html
 import io
 import logging
 import os
@@ -222,7 +223,7 @@ def report(name: str = "visitante", user=Depends(get_admin_user)):
 
 @app.get("/greet", response_class=HTMLResponse)
 def greet(name: str = "visitante"):
-    return f"<html><body><h1>Ola, {name}!</h1></body></html>"
+    return f"<html><body><h1>Ola, {html.escape(name)}!</h1></body></html>"
 
 
 @app.get("/fetch")
