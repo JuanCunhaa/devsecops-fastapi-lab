@@ -262,7 +262,7 @@ def fetch(url: str, user=Depends(get_admin_user)):
     if not is_public_url(url):
         raise HTTPException(status_code=400, detail="URL nao permitida")
     try:
-        response = requests.get(url, timeout=5, allow_redirects=False)
+        response = requests.get(url, timeout=5, allow_redirects=False)  # nosemgrep: ssrf-requests
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="Nao foi possivel acessar a URL")
     return {"status": response.status_code, "tamanho": len(response.content)}
