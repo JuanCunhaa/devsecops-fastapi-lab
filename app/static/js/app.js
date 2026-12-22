@@ -27,6 +27,9 @@ async function api(path, options) {
     options.headers["Authorization"] = "Bearer " + token;
   }
   const response = await fetch(path, options);
+  if (response.status === 401 && path !== "/login") {
+    logout();
+  }
   let data = null;
   const text = await response.text();
   try {
@@ -37,15 +40,20 @@ async function api(path, options) {
   return { ok: response.ok, status: response.status, data: data };
 }
 
+function elemento(tag, texto, props) {
+  const el = document.createElement(tag);
+  el.textContent = texto;
+  return Object.assign(el, props);
+}
+
 function renderTopbar() {
   const user = localStorage.getItem("username") || "";
-  const adminLink = getRole() === "admin" ? '<a href="/ui/admin.html">Administração</a>' : "";
-  document.getElementById("topbar").innerHTML =
-    '<div class="brand">A4PM <span>Teste DevSecOps</span></div>' +
-    "<nav>" +
-    '<a href="/ui/painel.html">Painel</a>' +
-    adminLink +
-    '<span class="user">' + user + "</span>" +
-    '<a href="#" onclick="logout(); return false;">Sair</a>' +
-    "</nav>";
+  const nav = elemento("nav");
+  nav.append(elemento("a", "Painel", { href: "/ui/painel.html" }));
+  if (getRole() === "admin") {
+    nav.append(elemento("a", "Administração", { href: "/ui/admin.html" }));
+  }
+  nav.append(elemento("span", user, { className: "user" }));
+  nav.append(elemento("a", "Sair", { href: "#", onclick: function () { logout(); return false; } }));
+  document.getElementById("topbar").replaceChildren(elemento("div", "Teste DevSecOps", { className: "brand" }), nav);
 }

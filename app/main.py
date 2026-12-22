@@ -3,12 +3,14 @@
 ATENÇÃO: este código contém falhas de segurança propositais, para fins de
 avaliação técnica. Não use em produção nem exponha na internet.
 """
+import html
 import io
+import ipaddress
 import logging
 import os
 import pickle
-import random
 import socket
+import time
 
 import jwt
 import requests
@@ -18,12 +20,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from urllib3.util import parse_url
 
 from app import settings
-from app.database import get_conn, hash_password, init_db
+from app.database import get_conn, init_db, verify_password
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("a4pm-teste")
+login_attempts = {}
 
 app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
 
@@ -67,7 +71,7 @@ def get_current_user(authorization: str = Header(None)):
         raise HTTPException(status_code=401, detail="Token ausente")
     token = authorization.replace("Bearer ", "")
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"verify_exp": False})
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
     except Exception as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 
@@ -88,18 +92,35 @@ def health():
     return {"status": "ok"}
 
 
+def register_login_attempt(key):
+    now = time.time()
+    for old_key, attempts in list(login_attempts.items()):
+        if attempts[-1] < now - settings.LOGIN_WINDOW_SECONDS:
+            login_attempts.pop(old_key, None)
+    recent = [at for at in login_attempts.get(key, []) if at > now - settings.LOGIN_WINDOW_SECONDS]
+    if len(recent) >= settings.LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Muitas tentativas de login")
+    login_attempts[key] = recent + [now]
+
+
 @app.post("/login")
-def login(data: LoginIn):
+def login(data: LoginIn, request: Request):
+    key = (request.client.host, data.username)
+    register_login_attempt(key)
     conn = get_conn()
     row = conn.execute(
-        "SELECT username, role FROM users WHERE username = ? AND password_hash = ?",
-        (data.username, hash_password(data.password)),
+        "SELECT username, role, password_hash FROM users WHERE username = ?",
+        (data.username,),
     ).fetchone()
     conn.close()
-    logger.info("Tentativa de login: usuario=%s senha=%s", data.username, data.password)
-    if not row:
+    valid = verify_password(data.password, row["password_hash"] if row else "")
+    logger.info("Tentativa de login: usuario=%r sucesso=%s", data.username, valid)
+    if not valid:
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
-    token = jwt.encode({"sub": row["username"], "role": row["role"]}, settings.SECRET_KEY, algorithm="HS256")
+    login_attempts.pop(key, None)
+    expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
+    payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}
+    token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
     return {"access_token": token.decode()}
 
 
@@ -138,7 +159,6 @@ def get_patient(patient_id: int, user=Depends(get_current_user)):
 
 @app.post("/patients")
 def create_patient(patient: PatientIn, user=Depends(get_current_user)):
-    logger.info("Novo cadastro recebido: %s", patient.dict())
     conn = get_conn()
     cur = conn.execute(
         "INSERT INTO patients (nome, cpf, nascimento, responsavel, diagnostico) VALUES (?, ?, ?, ?, ?)",
@@ -147,6 +167,7 @@ def create_patient(patient: PatientIn, user=Depends(get_current_user)):
     conn.commit()
     new_id = cur.lastrowid
     conn.close()
+    logger.info("Novo cadastro recebido: id=%s", new_id)
     return {"id": new_id}
 
 
@@ -177,6 +198,8 @@ def delete_patient(patient_id: int, user=Depends(get_current_user)):
 
 @app.get("/files/{name}")
 def read_file(name: str, user=Depends(get_admin_user)):
+    if name not in os.listdir(settings.DOCS_DIR):
+        raise HTTPException(status_code=404, detail="Nao encontrado")
     path = os.path.join(settings.DOCS_DIR, name)
     with open(path, "r") as handle:
         return PlainTextResponse(handle.read())
@@ -218,18 +241,36 @@ def report(name: str = "visitante", user=Depends(get_admin_user)):
 
 @app.get("/greet", response_class=HTMLResponse)
 def greet(name: str = "visitante"):
-    return f"<html><body><h1>Ola, {name}!</h1></body></html>"
+    return f"<html><body><h1>Ola, {html.escape(name)}!</h1></body></html>"
+
+
+def is_public_url(url: str) -> bool:
+    try:
+        parts = parse_url(url)
+        if parts.scheme not in ("http", "https") or not parts.host:
+            return False
+        results = socket.getaddrinfo(parts.host.strip("[]"), None)
+        addresses = [ipaddress.ip_address(info[4][0]) for info in results]
+        return all(address.is_global and not address.is_multicast for address in addresses)
+    except (OSError, ValueError):
+        return False
 
 
 @app.get("/fetch")
 def fetch(url: str, user=Depends(get_admin_user)):
-    response = requests.get(url, verify=False)
+    if not is_public_url(url):
+        raise HTTPException(status_code=400, detail="URL nao permitida")
+    try:
+        response = requests.get(url, timeout=5, allow_redirects=False)
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="Nao foi possivel acessar a URL")
     return {"status": response.status_code, "tamanho": len(response.content)}
 
 
 @app.post("/reset-token")
 def reset_token(username: str):
-    return {"token": str(random.randint(100000, 999999))}
+    logger.info("Recuperacao de senha solicitada: usuario=%r", username)
+    return {"mensagem": "Solicitacao recebida"}
 
 
 if __name__ == "__main__":

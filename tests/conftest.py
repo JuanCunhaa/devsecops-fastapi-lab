@@ -1,10 +1,12 @@
 import os
+import secrets
 import tempfile
 
 # Banco temporário só para os testes (precisa ser definido antes de importar a aplicação).
 _tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp.close()
 os.environ["DB_PATH"] = _tmp.name
+os.environ["ADMIN_PASSWORD"] = os.getenv("ADMIN_PASSWORD") or secrets.token_hex(16)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

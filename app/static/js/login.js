@@ -14,7 +14,9 @@ document.getElementById("form-login").addEventListener("submit", async function 
 
   if (!result.ok) {
     msg.className = "msg error";
-    msg.textContent = "Usuário ou senha inválidos.";
+    msg.textContent = result.status === 429
+      ? "Muitas tentativas. Aguarde alguns minutos."
+      : "Usuário ou senha inválidos.";
     return;
   }
 
