@@ -114,8 +114,8 @@ def stats():
 @app.get("/patients")
 def search_patients(name: str = ""):
     conn = get_conn()
-    query = f"SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE '%{name}%'"
-    rows = conn.execute(query).fetchall()
+    query = "SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE ?"
+    rows = conn.execute(query, (f"%{name}%",)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
