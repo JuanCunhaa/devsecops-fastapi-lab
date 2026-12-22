@@ -12,16 +12,43 @@ spec:
       labels:
         app: a4pm-teste
     spec:
-      hostNetwork: true
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
-          image: a4pm-teste:latest
+          image: a4pm-teste:1.0.0
           ports:
             - containerPort: 8000
           securityContext:
-            privileged: true
-            runAsUser: 0
-            allowPrivilegeEscalation: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          volumeMounts:
+            - name: db
+              mountPath: /app/db
           env:
             - name: SECRET_KEY
               valueFrom:
@@ -33,3 +60,6 @@ spec:
                 secretKeyRef:
                   name: app-secrets
                   key: admin-password
+      volumes:
+        - name: db
+          emptyDir: {}
