@@ -1,0 +1,25 @@
+import os
+import tempfile
+
+# Banco temporário só para os testes (precisa ser definido antes de importar a aplicação).
+_tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_tmp.close()
+os.environ["DB_PATH"] = _tmp.name
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture(scope="session")
+def token(client):
+    resp = client.post("/login", json={"username": "atendente", "password": "atendente1"})
+    assert resp.status_code == 200
+    return resp.json()["access_token"]

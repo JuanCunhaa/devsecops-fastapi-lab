@@ -1,0 +1,224 @@
+"""API e interface web do cenário de teste: cadastro fictício de pacientes e alunos.
+
+ATENÇÃO: este código contém falhas de segurança propositais, para fins de
+avaliação técnica. Não use em produção nem exponha na internet.
+"""
+import logging
+import os
+import pickle
+import random
+import subprocess
+
+import jwt
+import requests
+import yaml
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from jinja2 import Template
+from pydantic import BaseModel
+
+from app import settings
+from app.database import get_conn, hash_password, init_db
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("a4pm-teste")
+
+app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class PatientIn(BaseModel):
+    nome: str
+    cpf: str
+    nascimento: str = ""
+    responsavel: str = ""
+    diagnostico: str = ""
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+
+def get_current_user(authorization: str = Header(None)):
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Token ausente")
+    token = authorization.replace("Bearer ", "")
+    try:
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"verify_exp": False})
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse(url="/ui/login.html")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/login")
+def login(data: LoginIn):
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT username, role FROM users WHERE username = ? AND password_hash = ?",
+        (data.username, hash_password(data.password)),
+    ).fetchone()
+    conn.close()
+    logger.info("Tentativa de login: usuario=%s senha=%s", data.username, data.password)
+    if not row:
+        raise HTTPException(status_code=401, detail="Credenciais invalidas")
+    token = jwt.encode({"sub": row["username"], "role": row["role"]}, settings.SECRET_KEY, algorithm="HS256")
+    return {"access_token": token.decode()}
+
+
+@app.get("/me")
+def me(user=Depends(get_current_user)):
+    return user
+
+
+@app.get("/stats")
+def stats():
+    conn = get_conn()
+    total = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
+    menores = conn.execute("SELECT COUNT(*) FROM patients WHERE responsavel != ''").fetchone()[0]
+    conn.close()
+    return {"total": total, "menores": menores}
+
+
+@app.get("/patients")
+def search_patients(name: str = ""):
+    conn = get_conn()
+    query = f"SELECT id, nome, cpf, nascimento, diagnostico FROM patients WHERE nome LIKE '%{name}%'"
+    rows = conn.execute(query).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.get("/patients/{patient_id}")
+def get_patient(patient_id: int):
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Nao encontrado")
+    return dict(row)
+
+
+@app.post("/patients")
+def create_patient(patient: PatientIn):
+    logger.info("Novo cadastro recebido: %s", patient.dict())
+    conn = get_conn()
+    cur = conn.execute(
+        "INSERT INTO patients (nome, cpf, nascimento, responsavel, diagnostico) VALUES (?, ?, ?, ?, ?)",
+        (patient.nome, patient.cpf, patient.nascimento, patient.responsavel, patient.diagnostico),
+    )
+    conn.commit()
+    new_id = cur.lastrowid
+    conn.close()
+    return {"id": new_id}
+
+
+@app.put("/patients/{patient_id}")
+def update_patient(patient_id: int, patient: PatientIn):
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE patients SET nome = ?, cpf = ?, nascimento = ?, responsavel = ?, diagnostico = ? WHERE id = ?",
+        (patient.nome, patient.cpf, patient.nascimento, patient.responsavel, patient.diagnostico, patient_id),
+    )
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Nao encontrado")
+    return {"id": patient_id}
+
+
+@app.delete("/patients/{patient_id}")
+def delete_patient(patient_id: int):
+    conn = get_conn()
+    cur = conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Nao encontrado")
+    return {"removido": patient_id}
+
+
+@app.get("/files/{name}")
+def read_file(name: str):
+    path = os.path.join(settings.DOCS_DIR, name)
+    with open(path, "r") as handle:
+        return PlainTextResponse(handle.read())
+
+
+@app.post("/admin/ping")
+def admin_ping(host: str):
+    try:
+        output = subprocess.check_output("getent hosts " + host, shell=True, stderr=subprocess.STDOUT)
+        return {"output": output.decode()}
+    except subprocess.CalledProcessError as exc:
+        return {"error": "Host nao resolvido", "codigo": exc.returncode}
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
+@app.post("/import")
+async def import_yaml(request: Request):
+    body = await request.body()
+    data = yaml.load(body, Loader=yaml.Loader)
+    return {"itens": len(data) if hasattr(data, "__len__") else 1}
+
+
+@app.post("/import-legacy")
+async def import_legacy(request: Request):
+    body = await request.body()
+    obj = pickle.loads(body)
+    return {"tipo": type(obj).__name__}
+
+
+@app.get("/report")
+def report(name: str = "visitante"):
+    template = Template("Relatorio gerado para: " + name)
+    return PlainTextResponse(template.render())
+
+
+@app.get("/greet", response_class=HTMLResponse)
+def greet(name: str = "visitante"):
+    return f"<html><body><h1>Ola, {name}!</h1></body></html>"
+
+
+@app.get("/fetch")
+def fetch(url: str):
+    response = requests.get(url, verify=False)
+    return {"status": response.status_code, "tamanho": len(response.content)}
+
+
+@app.post("/reset-token")
+def reset_token(username: str):
+    return {"token": str(random.randint(100000, 999999))}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8000)

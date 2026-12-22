@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administração - A4PM Teste DevSecOps</title>
+  <link rel="stylesheet" href="/ui/css/style.css">
+</head>
+<body>
+  <header class="topbar" id="topbar"></header>
+  <main>
+    <div class="card">
+      <h2>Diagnóstico de DNS</h2>
+      <div class="row">
+        <div><label for="dns-host">Host</label><input id="dns-host" placeholder="localhost"></div>
+        <button id="btn-dns" type="button">Resolver</button>
+      </div>
+      <pre class="out" id="out-dns"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Importar cadastros (YAML)</h2>
+      <label for="yaml-body">Conteúdo</label>
+      <textarea id="yaml-body">- nome: Exemplo Ficticio
+  cpf: 555.555.555-55</textarea>
+      <div style="margin-top:10px"><button id="btn-yaml" type="button">Importar</button></div>
+      <pre class="out" id="out-yaml"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Prévia de relatório</h2>
+      <div class="row">
+        <div><label for="rel-nome">Nome no relatório</label><input id="rel-nome" value="visitante"></div>
+        <button id="btn-rel" type="button">Gerar prévia</button>
+      </div>
+      <div class="out" style="margin-top:10px" id="out-rel"></div>
+    </div>
+
+    <div class="card">
+      <h2>Verificar URL externa</h2>
+      <div class="row">
+        <div><label for="url-alvo">URL</label><input id="url-alvo" placeholder="http://localhost:8000/health"></div>
+        <button id="btn-url" type="button">Verificar</button>
+      </div>
+      <pre class="out" id="out-url"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Documentos</h2>
+      <div class="row">
+        <div><label for="doc-nome">Nome do arquivo</label><input id="doc-nome" value="leiame.txt"></div>
+        <button id="btn-doc" type="button">Abrir</button>
+      </div>
+      <pre class="out" id="out-doc"></pre>
+    </div>
+  </main>
+  <script src="/ui/js/app.js"></script>
+  <script src="/ui/js/admin.js"></script>
+</body>
+</html>

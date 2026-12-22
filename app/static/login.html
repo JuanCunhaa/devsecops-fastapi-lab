@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar - A4PM Teste DevSecOps</title>
+  <link rel="stylesheet" href="/ui/css/style.css">
+</head>
+<body>
+  <main class="login-box">
+    <div class="card">
+      <h2>Entrar</h2>
+      <div class="warn">Aplicação de teste com falhas propositais. Use apenas dados fictícios.</div>
+      <form id="form-login">
+        <label for="username">Usuário</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <div style="margin-top:16px"><button type="submit">Entrar</button></div>
+        <div id="msg" class="msg"></div>
+      </form>
+      <p class="hint">Usuário de teste: <strong>atendente</strong> / senha <strong>atendente1</strong> (dados fictícios).</p>
+    </div>
+  </main>
+  <script src="/ui/js/app.js"></script>
+  <script src="/ui/js/login.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: a4pm-teste
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: a4pm-teste
+  template:
+    metadata:
+      labels:
+        app: a4pm-teste
+    spec:
+      hostNetwork: true
+      containers:
+        - name: app
+          image: a4pm-teste:latest
+          ports:
+            - containerPort: 8000
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: true
+          env:
+            - name: INTERNAL_TOKEN
+              value: "tok-teste-7c1d9e2b4a6f8031"
