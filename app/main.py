@@ -17,7 +17,6 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from jinja2 import Template
 from pydantic import BaseModel
 
 from app import settings
@@ -208,8 +207,7 @@ async def import_legacy(request: Request):
 
 @app.get("/report")
 def report(name: str = "visitante"):
-    template = Template("Relatorio gerado para: " + name)
-    return PlainTextResponse(template.render())
+    return PlainTextResponse("Relatorio gerado para: " + name)
 
 
 @app.get("/greet", response_class=HTMLResponse)
