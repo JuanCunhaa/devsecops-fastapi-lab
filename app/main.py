@@ -16,7 +16,6 @@ import jwt
 import requests
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -30,14 +29,6 @@ logger = logging.getLogger("a4pm-teste")
 login_attempts = {}
 
 app = FastAPI(title="A4PM - Teste DevSecOps", debug=settings.DEBUG)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/ui", StaticFiles(directory=STATIC_DIR, html=True), name="ui")
@@ -59,6 +50,16 @@ class PatientIn(BaseModel):
 class SafeUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
         raise pickle.UnpicklingError("Tipo nao permitido")
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path not in ("/docs", "/redoc"):
+        response.headers["Content-Security-Policy"] = settings.CONTENT_SECURITY_POLICY
+    return response
 
 
 @app.on_event("startup")

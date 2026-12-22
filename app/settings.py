@@ -10,4 +10,8 @@ LOGIN_WINDOW_SECONDS = 300
 
 DB_PATH = os.getenv("DB_PATH", "app.db")
 DOCS_DIR = "data/docs"
-DEBUG = True
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+DEBUG = os.getenv("DEBUG") == "true"
