@@ -97,7 +97,7 @@ def login(data: LoginIn):
         (data.username, hash_password(data.password)),
     ).fetchone()
     conn.close()
-    logger.info("Tentativa de login: usuario=%s senha=%s", data.username, data.password)
+    logger.info("Tentativa de login: usuario=%r sucesso=%s", data.username, bool(row))
     if not row:
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
     expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
@@ -141,7 +141,6 @@ def get_patient(patient_id: int, user=Depends(get_current_user)):
 
 @app.post("/patients")
 def create_patient(patient: PatientIn, user=Depends(get_current_user)):
-    logger.info("Novo cadastro recebido: %s", patient.dict())
     conn = get_conn()
     cur = conn.execute(
         "INSERT INTO patients (nome, cpf, nascimento, responsavel, diagnostico) VALUES (?, ?, ?, ?, ?)",
@@ -150,6 +149,7 @@ def create_patient(patient: PatientIn, user=Depends(get_current_user)):
     conn.commit()
     new_id = cur.lastrowid
     conn.close()
+    logger.info("Novo cadastro recebido: id=%s", new_id)
     return {"id": new_id}
 
 
