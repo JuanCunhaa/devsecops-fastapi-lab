@@ -81,6 +81,6 @@ def test_ui_pages_are_served(client):
 
 
 def test_root_redirects_to_login(client):
-    resp = client.get("/", allow_redirects=False)
+    resp = client.get("/", follow_redirects=False)
     assert resp.status_code in (302, 307)
     assert resp.headers["location"].endswith("/ui/login.html")

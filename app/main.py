@@ -121,7 +121,7 @@ def login(data: LoginIn, request: Request):
     expires_at = int(time.time()) + settings.TOKEN_EXPIRE_SECONDS
     payload = {"sub": row["username"], "role": row["role"], "exp": expires_at}
     token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
-    return {"access_token": token.decode()}
+    return {"access_token": token}
 
 
 @app.get("/me")

@@ -25,8 +25,8 @@ PATIENT_ROUTES = [
 
 ADMIN_ROUTES = [
     ("POST", "/admin/ping", {"params": {"host": "localhost"}}),
-    ("POST", "/import", {"data": "- nome: Exemplo Ficticio"}),
-    ("POST", "/import-legacy", {"data": pickle.dumps(["Exemplo Ficticio"])}),
+    ("POST", "/import", {"content": "- nome: Exemplo Ficticio"}),
+    ("POST", "/import-legacy", {"content": pickle.dumps(["Exemplo Ficticio"])}),
     ("GET", "/report", {"params": {"name": "visitante"}}),
     ("GET", "/fetch", {"params": {"url": "http://exemplo.invalid/"}}),
     ("GET", "/files/leiame.txt", {}),
@@ -81,7 +81,7 @@ def test_ping_does_not_run_injected_command(client, admin):
 def test_import_yaml_does_not_run_code(client, admin, tmp_path):
     marker = tmp_path / "invadido"
     payload = '!!python/object/apply:os.system ["touch %s"]' % marker
-    client.post("/import", data=payload, headers=admin)
+    client.post("/import", content=payload, headers=admin)
     assert not marker.exists(), "YAML malicioso executou um comando no servidor"
 
 
@@ -92,7 +92,7 @@ def test_import_legacy_does_not_run_code(client, admin, tmp_path):
         def __reduce__(self):
             return os.system, ("touch %s" % marker,)
 
-    client.post("/import-legacy", data=pickle.dumps(Exploit()), headers=admin)
+    client.post("/import-legacy", content=pickle.dumps(Exploit()), headers=admin)
     assert not marker.exists(), "pickle malicioso executou um comando no servidor"
 
 
@@ -135,7 +135,7 @@ def strings_in_settings():
 
 def bearer(payload, key):
     token = jwt.encode(payload, key, algorithm="HS256")
-    return {"Authorization": "Bearer " + (token.decode() if isinstance(token, bytes) else token)}
+    return {"Authorization": "Bearer " + token}
 
 
 @pytest.fixture
